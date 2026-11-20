@@ -182,6 +182,7 @@ public class AuthController {
         List<AuthResponse> dtos = groups.stream().map(g -> {
             boolean isCreator = g.getCreator().getUsername().equalsIgnoreCase(currentUsername);
             int count = (g.getMemberUsernames() != null ? g.getMemberUsernames().size() : 0) + 1;
+            String status = g.getStatus() != null ? g.getStatus().toUpperCase() : "ACTIVE";
             return AuthResponse.builder()
                     .groupId(g.getId())
                     .groupName(g.getName())
@@ -190,10 +191,31 @@ public class AuthController {
                     .isCreator(isCreator)
                     .createdAt(g.getCreatedAt())
                     .memberCount(count)
+                    .status(status)
                     .build();
         }).toList();
 
         return ResponseEntity.ok(dtos);
+    }
+
+    @PutMapping("/group/{id}/status")
+    public ResponseEntity<?> updateGroupStatus(@PathVariable Long id, @RequestBody Map<String, String> body) {
+        String currentUsername = SecurityContextHolder.getContext().getAuthentication().getName();
+        Optional<TripGroup> groupOpt = tripGroupRepository.findById(id);
+        if (groupOpt.isEmpty()) {
+            return ResponseEntity.notFound().build();
+        }
+        TripGroup group = groupOpt.get();
+        if (!group.getCreator().getUsername().equalsIgnoreCase(currentUsername)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body("Only the trip creator (admin) can change trip status.");
+        }
+        String newStatus = body.getOrDefault("status", "ACTIVE").toUpperCase();
+        if (!"ACTIVE".equals(newStatus) && !"COMPLETED".equals(newStatus)) {
+            newStatus = "ACTIVE";
+        }
+        group.setStatus(newStatus);
+        tripGroupRepository.save(group);
+        return ResponseEntity.ok(Map.of("groupId", id, "status", newStatus));
     }
 
     @DeleteMapping("/group/{id}")

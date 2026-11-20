@@ -22,6 +22,7 @@ public class AuthResponse {
     private boolean hasGroup;
     private LocalDateTime createdAt;
     private int memberCount;
+    private String status;
     
     @JsonProperty("isCreator")
     private boolean isCreator;

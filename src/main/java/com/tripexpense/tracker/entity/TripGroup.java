@@ -32,4 +32,8 @@ public class TripGroup {
     @Column(name = "created_at", nullable = false)
     @Builder.Default
     private LocalDateTime createdAt = LocalDateTime.now();
+
+    @Column(name = "status", nullable = false)
+    @Builder.Default
+    private String status = "ACTIVE"; // ACTIVE | COMPLETED
 }

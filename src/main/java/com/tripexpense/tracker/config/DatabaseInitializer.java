@@ -22,6 +22,9 @@ public class DatabaseInitializer implements CommandLineRunner {
             jdbcTemplate.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS picture TEXT");
             jdbcTemplate.execute("UPDATE users SET provider = 'LOCAL' WHERE provider IS NULL");
 
+            jdbcTemplate.execute("ALTER TABLE trip_groups ADD COLUMN IF NOT EXISTS status VARCHAR(32) DEFAULT 'ACTIVE'");
+            jdbcTemplate.execute("UPDATE trip_groups SET status = 'ACTIVE' WHERE status IS NULL");
+
             jdbcTemplate.execute("ALTER TABLE pre_trip_members ADD COLUMN IF NOT EXISTS split_mode VARCHAR(32) DEFAULT 'FROM_START'");
             jdbcTemplate.execute("ALTER TABLE pre_trip_members ADD COLUMN IF NOT EXISTS effective_from TIMESTAMP");
             jdbcTemplate.execute("ALTER TABLE pre_trip_members ADD COLUMN IF NOT EXISTS effective_to TIMESTAMP");
