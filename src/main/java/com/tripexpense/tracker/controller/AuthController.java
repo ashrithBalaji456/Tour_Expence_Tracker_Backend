@@ -36,6 +36,12 @@ public class AuthController {
     private final PasswordEncoder passwordEncoder;
     private final JwtTokenProvider jwtTokenProvider;
     private final JdbcTemplate jdbcTemplate;
+    private final com.tripexpense.tracker.service.GoogleOAuthService googleOAuthService;
+
+    @PostMapping("/google")
+    public ResponseEntity<AuthResponse> googleLogin(@RequestBody GoogleOAuthRequest request) {
+        return ResponseEntity.ok(googleOAuthService.authenticateWithGoogle(request));
+    }
 
     @PostMapping("/register")
     public ResponseEntity<String> register(@RequestBody RegisterRequest request) {

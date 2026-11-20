@@ -23,4 +23,14 @@ public class User {
 
     @Column(nullable = false)
     private String email;
+
+    @Column(name = "provider")
+    @Builder.Default
+    private String provider = "LOCAL";
+
+    @Column(name = "provider_id")
+    private String providerId;
+
+    @Column(name = "picture")
+    private String picture;
 }

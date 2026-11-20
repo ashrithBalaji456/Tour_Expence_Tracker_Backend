@@ -17,6 +17,11 @@ public class DatabaseInitializer implements CommandLineRunner {
     public void run(String... args) {
         try {
             log.info("Checking and verifying database schema columns...");
+            jdbcTemplate.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS provider VARCHAR(32) DEFAULT 'LOCAL'");
+            jdbcTemplate.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS provider_id VARCHAR(255)");
+            jdbcTemplate.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS picture TEXT");
+            jdbcTemplate.execute("UPDATE users SET provider = 'LOCAL' WHERE provider IS NULL");
+
             jdbcTemplate.execute("ALTER TABLE pre_trip_members ADD COLUMN IF NOT EXISTS split_mode VARCHAR(32) DEFAULT 'FROM_START'");
             jdbcTemplate.execute("ALTER TABLE pre_trip_members ADD COLUMN IF NOT EXISTS effective_from TIMESTAMP");
             jdbcTemplate.execute("ALTER TABLE pre_trip_members ADD COLUMN IF NOT EXISTS effective_to TIMESTAMP");

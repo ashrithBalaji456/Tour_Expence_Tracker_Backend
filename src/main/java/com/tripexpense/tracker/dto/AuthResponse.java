@@ -15,6 +15,8 @@ import java.time.LocalDateTime;
 public class AuthResponse {
     private String token;
     private String username;
+    private String email;
+    private String picture;
     private String groupName;
     private Long groupId;
     private boolean hasGroup;
