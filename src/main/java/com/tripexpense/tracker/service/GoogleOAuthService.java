@@ -59,8 +59,8 @@ public class GoogleOAuthService {
 
         log.info("Processing Google OAuth authentication for email: {}", email);
 
-        // 1. Look for existing user by Email (Bidirectional Account Linking)
-        Optional<User> existingUserOpt = userRepository.findByEmail(email);
+        // 1. Look for existing user by Email (Bidirectional Account Linking, case-insensitive)
+        Optional<User> existingUserOpt = userRepository.findFirstByEmailIgnoreCase(email);
 
         User user;
         if (existingUserOpt.isPresent()) {

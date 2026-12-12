@@ -3,9 +3,13 @@ package com.tripexpense.tracker.service.impl;
 import com.tripexpense.tracker.dto.FundRequest;
 import com.tripexpense.tracker.dto.FundResponse;
 import com.tripexpense.tracker.entity.FundContribution;
+import com.tripexpense.tracker.entity.TripGroup;
 import com.tripexpense.tracker.repository.FundContributionRepository;
+import com.tripexpense.tracker.service.ActiveTripGroupResolver;
 import com.tripexpense.tracker.service.FundService;
 import lombok.RequiredArgsConstructor;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -17,16 +21,28 @@ import java.util.List;
 public class FundServiceImpl implements FundService {
 
     private final FundContributionRepository fundRepository;
+    private final ActiveTripGroupResolver activeTripGroupResolver;
+
+    private void verifyWriteAccess(TripGroup group) {
+        String username = SecurityContextHolder.getContext().getAuthentication().getName();
+        if (group.getCreator() == null || !group.getCreator().getUsername().equalsIgnoreCase(username)) {
+            throw new AccessDeniedException("Only the group creator can perform modifications!");
+        }
+    }
 
     @Override
     @Transactional
     public FundResponse addFund(FundRequest request) {
+        TripGroup activeGroup = activeTripGroupResolver.resolveRequired();
+        verifyWriteAccess(activeGroup);
+
         FundContribution fund = FundContribution.builder()
                 .contributorName(request.getContributorName())
                 .amount(request.getAmount())
                 .paymentMode(request.getPaymentMode() != null ? request.getPaymentMode() : com.tripexpense.tracker.entity.PaymentMode.CASH)
                 .contributionDate(request.getContributionDate() != null ? request.getContributionDate() : LocalDate.now())
                 .notes(request.getNotes())
+                .tripGroup(activeGroup)
                 .build();
 
         FundContribution saved = fundRepository.save(fund);
@@ -36,7 +52,8 @@ public class FundServiceImpl implements FundService {
     @Override
     @Transactional(readOnly = true)
     public List<FundResponse> getAllFunds() {
-        return fundRepository.findAll().stream()
+        TripGroup activeGroup = activeTripGroupResolver.resolveRequired();
+        return fundRepository.findByTripGroup(activeGroup).stream()
                 .map(this::mapToResponse)
                 .toList();
     }
@@ -44,8 +61,15 @@ public class FundServiceImpl implements FundService {
     @Override
     @Transactional
     public FundResponse updateFund(Long id, FundRequest request) {
+        TripGroup activeGroup = activeTripGroupResolver.resolveRequired();
+        verifyWriteAccess(activeGroup);
+
         FundContribution fund = fundRepository.findById(id)
                 .orElseThrow(() -> new RuntimeException("Fund contribution not found with ID: " + id));
+
+        if (fund.getTripGroup() == null || !fund.getTripGroup().getId().equals(activeGroup.getId())) {
+            throw new AccessDeniedException("Access denied to this record");
+        }
 
         if (request.getContributorName() != null && !request.getContributorName().isBlank()) {
             fund.setContributorName(request.getContributorName());
@@ -70,10 +94,17 @@ public class FundServiceImpl implements FundService {
     @Override
     @Transactional
     public void deleteFund(Long id) {
-        if (!fundRepository.existsById(id)) {
-            throw new RuntimeException("Fund contribution not found with ID: " + id);
+        TripGroup activeGroup = activeTripGroupResolver.resolveRequired();
+        verifyWriteAccess(activeGroup);
+
+        FundContribution fund = fundRepository.findById(id)
+                .orElseThrow(() -> new RuntimeException("Fund contribution not found with ID: " + id));
+
+        if (fund.getTripGroup() == null || !fund.getTripGroup().getId().equals(activeGroup.getId())) {
+            throw new AccessDeniedException("Access denied to this record");
         }
-        fundRepository.deleteById(id);
+
+        fundRepository.delete(fund);
     }
 
     private FundResponse mapToResponse(FundContribution fund) {
