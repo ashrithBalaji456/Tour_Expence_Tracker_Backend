@@ -53,6 +53,86 @@ public class DatabaseInitializer implements CommandLineRunner {
                 )
             """);
 
+            // Data hygiene: replace stored user emails with their configured public usernames
+            jdbcTemplate.execute("""
+                UPDATE trip_group_members tgm
+                SET username = u.username
+                FROM users u
+                WHERE u.username_configured = TRUE
+                  AND u.email IS NOT NULL AND u.email <> ''
+                  AND LOWER(tgm.username) = LOWER(u.email)
+                  AND LOWER(u.username) <> LOWER(u.email)
+                  AND NOT EXISTS (
+                      SELECT 1 FROM trip_group_members dup
+                      WHERE dup.group_id = tgm.group_id
+                        AND LOWER(dup.username) = LOWER(u.username)
+                  )
+            """);
+
+            jdbcTemplate.execute("""
+                UPDATE pre_trip_members pm
+                SET name = u.username
+                FROM users u
+                WHERE u.username_configured = TRUE
+                  AND u.email IS NOT NULL AND u.email <> ''
+                  AND LOWER(pm.name) = LOWER(u.email)
+                  AND LOWER(u.username) <> LOWER(u.email)
+                  AND NOT EXISTS (
+                      SELECT 1 FROM pre_trip_members dup
+                      WHERE dup.trip_group_id = pm.trip_group_id
+                        AND LOWER(dup.name) = LOWER(u.username)
+                  )
+            """);
+
+            jdbcTemplate.execute("""
+                UPDATE expenses e
+                SET paid_by = u.username
+                FROM users u
+                WHERE u.username_configured = TRUE
+                  AND u.email IS NOT NULL AND u.email <> ''
+                  AND LOWER(e.paid_by) = LOWER(u.email)
+                  AND LOWER(u.username) <> LOWER(u.email)
+            """);
+
+            jdbcTemplate.execute("""
+                UPDATE pre_trip_expenses pe
+                SET spent_by = u.username
+                FROM users u
+                WHERE u.username_configured = TRUE
+                  AND u.email IS NOT NULL AND u.email <> ''
+                  AND LOWER(pe.spent_by) = LOWER(u.email)
+                  AND LOWER(u.username) <> LOWER(u.email)
+            """);
+
+            // Sync missing PreTripMember records for any active group creator or member
+            jdbcTemplate.execute("""
+                INSERT INTO pre_trip_members (name, budget_limit, split_mode, is_departed, settled_on_departure, trip_group_id)
+                SELECT u.username, 10000.00, 'FROM_START', FALSE, FALSE, tg.id
+                FROM trip_groups tg
+                JOIN users u ON tg.creator_id = u.id
+                WHERE NOT EXISTS (
+                    SELECT 1 FROM pre_trip_members pm
+                    WHERE pm.trip_group_id = tg.id
+                      AND LOWER(pm.name) = LOWER(u.username)
+                )
+            """);
+
+            jdbcTemplate.execute("""
+                INSERT INTO pre_trip_members (name, budget_limit, split_mode, is_departed, settled_on_departure, trip_group_id)
+                SELECT DISTINCT COALESCE(u.username, TRIM(tgm.username)), 10000.00, 'FROM_START', FALSE, FALSE, tgm.group_id
+                FROM trip_group_members tgm
+                LEFT JOIN users u ON (u.email IS NOT NULL AND LOWER(u.email) = LOWER(TRIM(tgm.username)))
+                                  OR LOWER(u.username) = LOWER(TRIM(tgm.username))
+                WHERE tgm.username IS NOT NULL AND TRIM(tgm.username) <> ''
+                  AND NOT EXISTS (
+                      SELECT 1 FROM pre_trip_members pm
+                      WHERE pm.trip_group_id = tgm.group_id
+                        AND (LOWER(pm.name) = LOWER(TRIM(tgm.username))
+                             OR (u.username IS NOT NULL AND LOWER(pm.name) = LOWER(u.username))
+                             OR (u.email IS NOT NULL AND LOWER(pm.name) = LOWER(u.email)))
+                  )
+            """);
+
             log.info("Database schema columns and allocation tables verified successfully!");
         } catch (Exception e) {
             log.warn("Auto-migration schema notice: {}", e.getMessage());

@@ -20,6 +20,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -220,6 +221,7 @@ public class AuthController {
     }
 
     @PostMapping("/group")
+    @Transactional
     public ResponseEntity<?> createGroup(@RequestBody GroupRequest request) {
         String currentUsername = SecurityContextHolder.getContext().getAuthentication().getName();
         Optional<User> creatorOpt = userRepository.findByUsername(currentUsername);
@@ -257,7 +259,7 @@ public class AuthController {
                 .name(request.getGroupName().trim())
                 .creator(creator)
                 .memberUsernames(members)
-                .createdAt(LocalDateTime.now())
+                .createdAt(LocalDateTime.now(ZoneId.of("Asia/Kolkata")))
                 .build();
 
         TripGroup savedGroup = tripGroupRepository.save(group);
@@ -301,7 +303,10 @@ public class AuthController {
 
         List<AuthResponse> dtos = groups.stream().map(g -> {
             boolean isCreator = g.getCreator().getUsername().equalsIgnoreCase(currentUsername);
-            int count = (g.getMemberUsernames() != null ? g.getMemberUsernames().size() : 0) + 1;
+            int preTripCount = preTripMemberRepository.findByTripGroup(g).size();
+            int count = preTripCount > 0
+                    ? preTripCount
+                    : ((g.getMemberUsernames() != null ? g.getMemberUsernames().size() : 0) + 1);
             String status = g.getStatus() != null ? g.getStatus().toUpperCase() : "ACTIVE";
             return AuthResponse.builder()
                     .groupId(g.getId())

@@ -19,6 +19,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
 import java.time.LocalTime;
+import java.time.ZoneId;
 import java.util.List;
 
 @Service
@@ -53,8 +54,8 @@ public class ExpenseServiceImpl implements ExpenseService {
                 .category(request.getCategory())
                 .paymentMode(request.getPaymentMode())
                 .paidBy(request.getPaidBy() != null && !request.getPaidBy().isBlank() ? request.getPaidBy() : "Group Pool")
-                .expenseDate(request.getExpenseDate() != null ? request.getExpenseDate() : LocalDate.now())
-                .expenseTime(request.getExpenseTime() != null ? request.getExpenseTime() : LocalTime.now())
+                .expenseDate(request.getExpenseDate() != null ? request.getExpenseDate() : LocalDate.now(ZoneId.of("Asia/Kolkata")))
+                .expenseTime(request.getExpenseTime() != null ? request.getExpenseTime() : LocalTime.now(ZoneId.of("Asia/Kolkata")))
                 .notes(request.getNotes())
                 .tripGroup(activeGroup)
                 .build();

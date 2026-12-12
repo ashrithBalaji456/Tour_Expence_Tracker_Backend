@@ -14,6 +14,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.*;
 import java.util.stream.Collectors;
 
@@ -64,9 +65,13 @@ public class PreTripServiceImpl implements PreTripService {
         SplitMode mode = request.getSplitMode() != null ? request.getSplitMode() : SplitMode.FROM_START;
         LocalDateTime effective = null;
         if (mode == SplitMode.FROM_NOW) {
-            effective = LocalDateTime.now();
+            effective = request.getEffectiveFrom() != null
+                    ? request.getEffectiveFrom()
+                    : LocalDateTime.now(ZoneId.of("Asia/Kolkata"));
         } else if (mode == SplitMode.CUSTOM_DATE) {
-            effective = request.getEffectiveFrom() != null ? request.getEffectiveFrom() : LocalDateTime.now();
+            effective = request.getEffectiveFrom() != null
+                    ? request.getEffectiveFrom()
+                    : LocalDateTime.now(ZoneId.of("Asia/Kolkata"));
         }
 
         String rawIdentifier = request.getName() != null ? request.getName().trim() : "";
@@ -192,9 +197,13 @@ public class PreTripServiceImpl implements PreTripService {
             if (request.getSplitMode() == SplitMode.FROM_START) {
                 member.setEffectiveFrom(null);
             } else if (request.getSplitMode() == SplitMode.FROM_NOW) {
-                member.setEffectiveFrom(LocalDateTime.now());
+                member.setEffectiveFrom(request.getEffectiveFrom() != null
+                        ? request.getEffectiveFrom()
+                        : LocalDateTime.now(ZoneId.of("Asia/Kolkata")));
             } else if (request.getSplitMode() == SplitMode.CUSTOM_DATE) {
-                member.setEffectiveFrom(request.getEffectiveFrom() != null ? request.getEffectiveFrom() : LocalDateTime.now());
+                member.setEffectiveFrom(request.getEffectiveFrom() != null
+                        ? request.getEffectiveFrom()
+                        : LocalDateTime.now(ZoneId.of("Asia/Kolkata")));
             }
         } else if (request.getEffectiveFrom() != null) {
             member.setEffectiveFrom(request.getEffectiveFrom());
@@ -255,6 +264,31 @@ public class PreTripServiceImpl implements PreTripService {
         if (!member.getTripGroup().getId().equals(activeGroup.getId())) {
             throw new AccessDeniedException("Access denied to this record");
         }
+
+        String creatorUsername = activeGroup.getCreator() != null ? activeGroup.getCreator().getUsername() : "";
+        String memberName = member.getName() != null ? member.getName().trim() : "";
+        if (!creatorUsername.isBlank() && memberName.equalsIgnoreCase(creatorUsername)) {
+            throw new IllegalArgumentException("The trip admin/creator cannot be removed from the trip.");
+        }
+
+        // Keep TripGroup.memberUsernames in sync when removing a member from Pre-Trip Planner
+        if (activeGroup.getMemberUsernames() != null && !activeGroup.getMemberUsernames().isEmpty()) {
+            Optional<User> linkedUser = userRepository.findFirstByUsernameIgnoreCaseOrEmailIgnoreCase(memberName, memberName);
+            String linkedUsername = linkedUser.map(User::getUsername).orElse("");
+            String linkedEmail = linkedUser.map(User::getEmail).orElse("");
+
+            boolean modified = activeGroup.getMemberUsernames().removeIf(entry -> {
+                if (entry == null) return false;
+                String trimmed = entry.trim();
+                return trimmed.equalsIgnoreCase(memberName)
+                        || (!linkedUsername.isBlank() && trimmed.equalsIgnoreCase(linkedUsername))
+                        || (!linkedEmail.isBlank() && trimmed.equalsIgnoreCase(linkedEmail));
+            });
+            if (modified) {
+                tripGroupRepository.save(activeGroup);
+            }
+        }
+
         allocationRepository.deleteByMember(member);
         memberRepository.delete(member);
     }

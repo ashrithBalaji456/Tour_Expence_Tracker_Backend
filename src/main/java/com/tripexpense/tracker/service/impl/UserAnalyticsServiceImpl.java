@@ -111,13 +111,16 @@ public class UserAnalyticsServiceImpl implements UserAnalyticsService {
             }
 
             boolean isCreator = group.getCreator().getUsername().equalsIgnoreCase(currentUsername);
-            int memberCount = (group.getMemberUsernames() != null ? group.getMemberUsernames().size() : 0) + 1;
 
-            // Fetch expenses
+            // Fetch expenses & members
             List<Expense> expenses = expenseRepository.findByTripGroup(group);
             List<PreTripExpense> preTripExpenses = preTripExpenseRepository.findByTripGroup(group);
             List<PreTripMember> members = preTripMemberRepository.findByTripGroup(group);
             List<MemberExpenseAllocation> allocations = allocationRepository.findByMemberIn(members);
+
+            int memberCount = !members.isEmpty()
+                    ? members.size()
+                    : ((group.getMemberUsernames() != null ? group.getMemberUsernames().size() : 0) + 1);
 
             BigDecimal tripTotal = BigDecimal.ZERO;
             BigDecimal myPaid = BigDecimal.ZERO;
