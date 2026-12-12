@@ -57,7 +57,8 @@ public class UserAnalyticsServiceImpl implements UserAnalyticsService {
         }
 
         User user = userOpt.get();
-        List<TripGroup> groups = tripGroupRepository.findAssociatedGroups(currentUsername, user.getEmail());
+        String userEmail = user.getEmail() != null ? user.getEmail().trim() : "";
+        List<TripGroup> groups = tripGroupRepository.findAssociatedGroups(currentUsername, userEmail);
 
         LocalDate now = LocalDate.now();
         LocalDate sevenDaysAgo = now.minusDays(7);
@@ -128,7 +129,7 @@ public class UserAnalyticsServiceImpl implements UserAnalyticsService {
                 BigDecimal amt = exp.getAmount() != null ? exp.getAmount() : BigDecimal.ZERO;
                 tripTotal = tripTotal.add(amt);
 
-                boolean isPaidByMe = exp.getPaidBy() != null && exp.getPaidBy().equalsIgnoreCase(currentUsername);
+                boolean isPaidByMe = matchesCurrentUser(exp.getPaidBy(), currentUsername, userEmail);
                 if (isPaidByMe) {
                     myPaid = myPaid.add(amt);
                     totalSpentOverall = totalSpentOverall.add(amt);
@@ -160,7 +161,7 @@ public class UserAnalyticsServiceImpl implements UserAnalyticsService {
                 BigDecimal amt = ptExp.getAmount() != null ? ptExp.getAmount() : BigDecimal.ZERO;
                 tripTotal = tripTotal.add(amt);
 
-                boolean isPaidByMe = ptExp.getSpentBy() != null && ptExp.getSpentBy().equalsIgnoreCase(currentUsername);
+                boolean isPaidByMe = matchesCurrentUser(ptExp.getSpentBy(), currentUsername, userEmail);
                 if (isPaidByMe) {
                     myPaid = myPaid.add(amt);
                     totalSpentOverall = totalSpentOverall.add(amt);
@@ -192,7 +193,7 @@ public class UserAnalyticsServiceImpl implements UserAnalyticsService {
             // Calculate user's share in this trip
             BigDecimal myShare = BigDecimal.ZERO;
             Optional<PreTripMember> myMemberRecord = members.stream()
-                    .filter(m -> m.getName().equalsIgnoreCase(currentUsername))
+                    .filter(m -> matchesCurrentUser(m.getName(), currentUsername, userEmail))
                     .findFirst();
 
             if (myMemberRecord.isPresent() && !allocations.isEmpty()) {
@@ -262,5 +263,13 @@ public class UserAnalyticsServiceImpl implements UserAnalyticsService {
                 .monthlyTrend(monthlyTrend)
                 .trips(tripSummaries)
                 .build();
+    }
+
+    private boolean matchesCurrentUser(String candidate, String username, String email) {
+        if (candidate == null || candidate.isBlank()) {
+            return false;
+        }
+        String trimmed = candidate.trim();
+        return trimmed.equalsIgnoreCase(username) || (!email.isBlank() && trimmed.equalsIgnoreCase(email));
     }
 }

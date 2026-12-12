@@ -9,6 +9,7 @@ import com.tripexpense.tracker.entity.User;
 import com.tripexpense.tracker.repository.ExpenseRepository;
 import com.tripexpense.tracker.repository.TripGroupRepository;
 import com.tripexpense.tracker.repository.UserRepository;
+import com.tripexpense.tracker.service.ActiveTripGroupResolver;
 import com.tripexpense.tracker.service.ExpenseService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.access.AccessDeniedException;
@@ -27,43 +28,10 @@ public class ExpenseServiceImpl implements ExpenseService {
     private final ExpenseRepository expenseRepository;
     private final UserRepository userRepository;
     private final TripGroupRepository tripGroupRepository;
+    private final ActiveTripGroupResolver activeTripGroupResolver;
 
     private TripGroup getActiveTripGroup() {
-        String username = SecurityContextHolder.getContext().getAuthentication().getName();
-        
-        // Try to get group ID from request header
-        String headerGroupId = null;
-        var attributes = (org.springframework.web.context.request.ServletRequestAttributes) 
-                org.springframework.web.context.request.RequestContextHolder.getRequestAttributes();
-        if (attributes != null) {
-            headerGroupId = attributes.getRequest().getHeader("X-Trip-Group-Id");
-        }
-        
-        if (headerGroupId != null && !headerGroupId.isBlank()) {
-            try {
-                Long groupId = Long.parseLong(headerGroupId);
-                var groupOpt = tripGroupRepository.findById(groupId);
-                if (groupOpt.isPresent()) {
-                    TripGroup g = groupOpt.get();
-                    boolean isCreator = g.getCreator().getUsername().equalsIgnoreCase(username);
-                    boolean isMember = g.getMemberUsernames().stream().anyMatch(m -> m.equalsIgnoreCase(username));
-                    if (isCreator || isMember) {
-                        return g;
-                    }
-                }
-            } catch (Exception e) {
-                // fallback
-            }
-        }
-
-        String email = userRepository.findByUsername(username)
-                .map(User::getEmail)
-                .orElse("");
-        List<TripGroup> groups = tripGroupRepository.findAssociatedGroups(username, email);
-        if (groups.isEmpty()) {
-            throw new RuntimeException("No active trip group found for user: " + username);
-        }
-        return groups.get(0);
+        return activeTripGroupResolver.resolveRequired();
     }
 
     private void verifyWriteAccess(TripGroup group) {

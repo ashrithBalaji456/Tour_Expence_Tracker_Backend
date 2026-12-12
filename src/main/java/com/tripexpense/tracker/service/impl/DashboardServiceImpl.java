@@ -5,6 +5,7 @@ import com.tripexpense.tracker.dto.PreTripMemberSummaryDto;
 import com.tripexpense.tracker.dto.PreTripTransferDto;
 import com.tripexpense.tracker.entity.*;
 import com.tripexpense.tracker.repository.*;
+import com.tripexpense.tracker.service.ActiveTripGroupResolver;
 import com.tripexpense.tracker.service.DashboardService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -28,50 +29,13 @@ public class DashboardServiceImpl implements DashboardService {
     private final UserRepository userRepository;
     private final TripGroupRepository tripGroupRepository;
     private final MemberExpenseAllocationRepository allocationRepository;
-
-    private TripGroup getActiveTripGroup() {
-        String username = SecurityContextHolder.getContext().getAuthentication().getName();
-        
-        // Try to get group ID from request header
-        String headerGroupId = null;
-        var attributes = (org.springframework.web.context.request.ServletRequestAttributes) 
-                org.springframework.web.context.request.RequestContextHolder.getRequestAttributes();
-        if (attributes != null) {
-            headerGroupId = attributes.getRequest().getHeader("X-Trip-Group-Id");
-        }
-        
-        if (headerGroupId != null && !headerGroupId.isBlank()) {
-            try {
-                Long groupId = Long.parseLong(headerGroupId);
-                var groupOpt = tripGroupRepository.findById(groupId);
-                if (groupOpt.isPresent()) {
-                    TripGroup g = groupOpt.get();
-                    boolean isCreator = g.getCreator().getUsername().equalsIgnoreCase(username);
-                    boolean isMember = g.getMemberUsernames().stream().anyMatch(m -> m.equalsIgnoreCase(username));
-                    if (isCreator || isMember) {
-                        return g;
-                    }
-                }
-            } catch (Exception e) {
-                // fallback
-            }
-        }
-
-        String email = userRepository.findByUsername(username)
-                .map(User::getEmail)
-                .orElse("");
-        List<TripGroup> groups = tripGroupRepository.findAssociatedGroups(username, email);
-        if (groups.isEmpty()) {
-            return null; // Return null if user has no groups yet
-        }
-        return groups.get(0);
-    }
+    private final ActiveTripGroupResolver activeTripGroupResolver;
 
     @Override
     @Transactional
     public DashboardSummaryDto getSummary() {
         String currentUsername = SecurityContextHolder.getContext().getAuthentication().getName();
-        TripGroup activeGroup = getActiveTripGroup();
+        TripGroup activeGroup = activeTripGroupResolver.resolveOrNull();
 
         // Return empty dashboard details if no active group
         if (activeGroup == null) {

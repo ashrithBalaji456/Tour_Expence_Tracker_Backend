@@ -3,6 +3,7 @@ package com.tripexpense.tracker.service.impl;
 import com.tripexpense.tracker.dto.*;
 import com.tripexpense.tracker.entity.*;
 import com.tripexpense.tracker.repository.*;
+import com.tripexpense.tracker.service.ActiveTripGroupResolver;
 import com.tripexpense.tracker.service.PreTripService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.access.AccessDeniedException;
@@ -26,42 +27,10 @@ public class PreTripServiceImpl implements PreTripService {
     private final TripGroupRepository tripGroupRepository;
     private final ExpenseRepository activeExpenseRepository;
     private final MemberExpenseAllocationRepository allocationRepository;
+    private final ActiveTripGroupResolver activeTripGroupResolver;
 
     private TripGroup getActiveTripGroup() {
-        String username = SecurityContextHolder.getContext().getAuthentication().getName();
-
-        String headerGroupId = null;
-        var attributes = (org.springframework.web.context.request.ServletRequestAttributes)
-                org.springframework.web.context.request.RequestContextHolder.getRequestAttributes();
-        if (attributes != null) {
-            headerGroupId = attributes.getRequest().getHeader("X-Trip-Group-Id");
-        }
-
-        if (headerGroupId != null && !headerGroupId.isBlank()) {
-            try {
-                Long groupId = Long.parseLong(headerGroupId);
-                var groupOpt = tripGroupRepository.findById(groupId);
-                if (groupOpt.isPresent()) {
-                    TripGroup g = groupOpt.get();
-                    boolean isCreator = g.getCreator().getUsername().equalsIgnoreCase(username);
-                    boolean isMember = g.getMemberUsernames().stream().anyMatch(m -> m.equalsIgnoreCase(username));
-                    if (isCreator || isMember) {
-                        return g;
-                    }
-                }
-            } catch (Exception e) {
-                // fallback
-            }
-        }
-
-        String email = userRepository.findByUsername(username)
-                .map(User::getEmail)
-                .orElse("");
-        List<TripGroup> groups = tripGroupRepository.findAssociatedGroups(username, email);
-        if (groups.isEmpty()) {
-            throw new RuntimeException("No active trip group found for user: " + username);
-        }
-        return groups.get(0);
+        return activeTripGroupResolver.resolveRequired();
     }
 
     private void verifyWriteAccess(TripGroup activeGroup) {
@@ -100,10 +69,34 @@ public class PreTripServiceImpl implements PreTripService {
             effective = request.getEffectiveFrom() != null ? request.getEffectiveFrom() : LocalDateTime.now();
         }
 
-        Optional<PreTripMember> existing = memberRepository.findByNameIgnoreCaseAndTripGroup(request.getName(), activeGroup);
+        String rawIdentifier = request.getName() != null ? request.getName().trim() : "";
+        if (rawIdentifier.isBlank()) {
+            throw new IllegalArgumentException("Member username or email is required.");
+        }
+
+        Optional<User> registeredUserOpt = userRepository
+                .findFirstByUsernameIgnoreCaseOrEmailIgnoreCase(rawIdentifier, rawIdentifier);
+        String resolvedName = registeredUserOpt
+                .map(User::getUsername)
+                .orElse(rawIdentifier);
+
+        Optional<PreTripMember> existing = memberRepository.findByNameIgnoreCaseAndTripGroup(resolvedName, activeGroup);
+        if (existing.isEmpty() && !resolvedName.equalsIgnoreCase(rawIdentifier)) {
+            existing = memberRepository.findByNameIgnoreCaseAndTripGroup(rawIdentifier, activeGroup);
+        }
+
+        if (existing.isEmpty() && registeredUserOpt.isEmpty()) {
+            throw new IllegalArgumentException(
+                    "No registered account found for \"" + rawIdentifier + "\". Ask them to create an account first."
+            );
+        }
+
         PreTripMember member;
         if (existing.isPresent()) {
             member = existing.get();
+            if (registeredUserOpt.isPresent()) {
+                member.setName(resolvedName);
+            }
             if (request.getBudgetLimit() != null) {
                 member.setBudgetLimit(request.getBudgetLimit());
             }
@@ -122,7 +115,7 @@ public class PreTripServiceImpl implements PreTripService {
             }
         } else {
             member = PreTripMember.builder()
-                    .name(request.getName().trim())
+                    .name(resolvedName)
                     .budgetLimit(request.getBudgetLimit() != null ? request.getBudgetLimit() : new BigDecimal("10000.00"))
                     .splitMode(mode)
                     .effectiveFrom(effective)
@@ -133,13 +126,18 @@ public class PreTripServiceImpl implements PreTripService {
                     .build();
         }
 
-        // Add to activeGroup.memberUsernames if not present
-        String cleanName = request.getName().trim();
-        boolean alreadyInGroup = activeGroup.getMemberUsernames().stream()
-                .anyMatch(u -> u.equalsIgnoreCase(cleanName));
-        if (!alreadyInGroup) {
-            activeGroup.getMemberUsernames().add(cleanName);
-            tripGroupRepository.save(activeGroup);
+        // Sync canonical registered username into activeGroup.memberUsernames (excluding creator)
+        String creatorUsername = activeGroup.getCreator() != null ? activeGroup.getCreator().getUsername() : "";
+        if (!resolvedName.equalsIgnoreCase(creatorUsername)) {
+            if (activeGroup.getMemberUsernames() == null) {
+                activeGroup.setMemberUsernames(new ArrayList<>());
+            }
+            boolean alreadyInGroup = activeGroup.getMemberUsernames().stream()
+                    .anyMatch(u -> u != null && u.trim().equalsIgnoreCase(resolvedName));
+            if (!alreadyInGroup) {
+                activeGroup.getMemberUsernames().add(resolvedName);
+                tripGroupRepository.save(activeGroup);
+            }
         }
 
         PreTripMember saved = memberRepository.save(member);
