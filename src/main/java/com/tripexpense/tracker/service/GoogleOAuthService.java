@@ -77,25 +77,36 @@ public class GoogleOAuthService {
             }
             user = userRepository.save(user);
         } else {
-            // Check if username derived from email or name is available
-            String baseUsername = generateBaseUsername(email, name);
-            String finalUsername = baseUsername;
-            int counter = 1;
-            while (userRepository.existsByUsername(finalUsername)) {
-                finalUsername = baseUsername + (counter++);
-            }
+            // Assign an internal temporary handle until the user selects their public username
+            String tempUsername;
+            do {
+                tempUsername = "user_" + UUID.randomUUID().toString().replace("-", "").substring(0, 8);
+            } while (userRepository.existsByUsernameIgnoreCase(tempUsername));
 
             user = User.builder()
-                    .username(finalUsername)
+                    .username(tempUsername)
                     .email(email)
                     .password(passwordEncoder.encode(UUID.randomUUID().toString()))
                     .provider("GOOGLE")
                     .providerId(sub)
                     .picture(picture)
+                    .usernameConfigured(false)
                     .build();
 
             user = userRepository.save(user);
-            log.info("Created new user account '{}' via Google OAuth for email '{}'", user.getUsername(), email);
+            log.info("Created new Google user account '{}' awaiting username setup for email '{}'", user.getUsername(), email);
+        }
+
+        boolean needsUsernameSetup = Boolean.FALSE.equals(user.getUsernameConfigured());
+        String suggestedUsername = null;
+        if (needsUsernameSetup) {
+            String base = generateBaseUsername(email, name);
+            String candidate = base;
+            int counter = 1;
+            while (userRepository.existsByUsernameIgnoreCase(candidate)) {
+                candidate = base + (counter++);
+            }
+            suggestedUsername = candidate;
         }
 
         String jwtToken = jwtTokenProvider.generateToken(user.getUsername());
@@ -105,7 +116,9 @@ public class GoogleOAuthService {
                 .token(jwtToken)
                 .username(user.getUsername())
                 .email(user.getEmail())
-                .picture(user.getPicture());
+                .picture(user.getPicture())
+                .needsUsernameSetup(needsUsernameSetup)
+                .suggestedUsername(suggestedUsername);
 
         if (!groups.isEmpty()) {
             TripGroup activeGroup = groups.get(0);

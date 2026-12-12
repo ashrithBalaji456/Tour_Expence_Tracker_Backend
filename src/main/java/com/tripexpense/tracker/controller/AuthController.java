@@ -45,14 +45,23 @@ public class AuthController {
 
     @PostMapping("/register")
     public ResponseEntity<String> register(@RequestBody RegisterRequest request) {
-        if (userRepository.existsByUsername(request.getUsername())) {
+        String cleanUsername = request.getUsername() != null ? request.getUsername().trim() : "";
+        String cleanEmail = request.getEmail() != null ? request.getEmail().trim().toLowerCase() : "";
+        if (cleanUsername.isBlank()) {
+            return ResponseEntity.badRequest().body("Username is required!");
+        }
+        if (cleanUsername.contains("@")) {
+            return ResponseEntity.badRequest().body("Username cannot be an email address.");
+        }
+        if (userRepository.existsByUsernameIgnoreCase(cleanUsername)) {
             return ResponseEntity.badRequest().body("Username already exists!");
         }
 
         User user = User.builder()
-                .username(request.getUsername().trim())
+                .username(cleanUsername)
                 .password(passwordEncoder.encode(request.getPassword()))
-                .email(request.getEmail().trim())
+                .email(cleanEmail)
+                .usernameConfigured(true)
                 .build();
 
         userRepository.save(user);
@@ -74,7 +83,10 @@ public class AuthController {
         
         AuthResponse.AuthResponseBuilder builder = AuthResponse.builder()
                 .token(token)
-                .username(user.getUsername());
+                .username(user.getUsername())
+                .email(user.getEmail())
+                .picture(user.getPicture())
+                .needsUsernameSetup(Boolean.FALSE.equals(user.getUsernameConfigured()));
 
         if (!groups.isEmpty()) {
             TripGroup activeGroup = groups.get(0); // Take the first active group
@@ -87,6 +99,114 @@ public class AuthController {
         }
 
         return ResponseEntity.ok(builder.build());
+    }
+
+    @GetMapping("/username-available")
+    public ResponseEntity<Map<String, Object>> usernameAvailable(@RequestParam String username) {
+        String clean = username != null ? username.trim() : "";
+        String validationError = validateUsernameFormat(clean);
+        if (validationError != null) {
+            return ResponseEntity.ok(Map.of("available", false, "message", validationError));
+        }
+
+        String currentAuthName = SecurityContextHolder.getContext().getAuthentication() != null
+                ? SecurityContextHolder.getContext().getAuthentication().getName()
+                : "";
+        Optional<User> existing = userRepository.findByUsernameIgnoreCase(clean);
+        boolean available = existing.isEmpty()
+                || (!currentAuthName.isBlank() && existing.get().getUsername().equalsIgnoreCase(currentAuthName));
+
+        return ResponseEntity.ok(Map.of(
+                "available", available,
+                "message", available ? "Username is available!" : "This username is already taken."
+        ));
+    }
+
+    @PutMapping("/username")
+    @Transactional
+    public ResponseEntity<?> updateUsername(@RequestBody Map<String, String> body) {
+        String currentUsername = SecurityContextHolder.getContext().getAuthentication() != null
+                ? SecurityContextHolder.getContext().getAuthentication().getName()
+                : "";
+        Optional<User> userOpt = userRepository.findByUsername(currentUsername);
+        if (userOpt.isEmpty()) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body("Unauthorized");
+        }
+
+        User user = userOpt.get();
+        String desiredUsername = body.getOrDefault("username", "").trim();
+        String validationError = validateUsernameFormat(desiredUsername);
+        if (validationError != null) {
+            return ResponseEntity.badRequest().body(validationError);
+        }
+
+        Optional<User> duplicate = userRepository.findByUsernameIgnoreCase(desiredUsername);
+        if (duplicate.isPresent() && !duplicate.get().getId().equals(user.getId())) {
+            return ResponseEntity.badRequest().body("Username \"" + desiredUsername + "\" is already taken. Please choose another.");
+        }
+
+        String oldUsername = user.getUsername();
+        String email = user.getEmail() != null ? user.getEmail().trim() : "";
+
+        user.setUsername(desiredUsername);
+        user.setUsernameConfigured(true);
+        userRepository.save(user);
+
+        // Migrate any existing group/member/expense references from old temp username or email to the chosen username
+        jdbcTemplate.update(
+                "UPDATE trip_group_members SET username = ? WHERE LOWER(username) = LOWER(?) OR (? <> '' AND LOWER(username) = LOWER(?))",
+                desiredUsername, oldUsername, email, email
+        );
+        jdbcTemplate.update(
+                "UPDATE pre_trip_members SET name = ? WHERE LOWER(name) = LOWER(?) OR (? <> '' AND LOWER(name) = LOWER(?))",
+                desiredUsername, oldUsername, email, email
+        );
+        jdbcTemplate.update(
+                "UPDATE expenses SET paid_by = ? WHERE LOWER(paid_by) = LOWER(?) OR (? <> '' AND LOWER(paid_by) = LOWER(?))",
+                desiredUsername, oldUsername, email, email
+        );
+        jdbcTemplate.update(
+                "UPDATE pre_trip_expenses SET spent_by = ? WHERE LOWER(spent_by) = LOWER(?) OR (? <> '' AND LOWER(spent_by) = LOWER(?))",
+                desiredUsername, oldUsername, email, email
+        );
+
+        String freshToken = jwtTokenProvider.generateToken(desiredUsername);
+        List<TripGroup> groups = tripGroupRepository.findAssociatedGroups(desiredUsername, email);
+
+        AuthResponse.AuthResponseBuilder builder = AuthResponse.builder()
+                .token(freshToken)
+                .username(desiredUsername)
+                .email(user.getEmail())
+                .picture(user.getPicture())
+                .needsUsernameSetup(false);
+
+        if (!groups.isEmpty()) {
+            TripGroup activeGroup = groups.get(0);
+            builder.hasGroup(true)
+                    .groupId(activeGroup.getId())
+                    .groupName(activeGroup.getName())
+                    .isCreator(activeGroup.getCreator().getUsername().equalsIgnoreCase(desiredUsername));
+        } else {
+            builder.hasGroup(false);
+        }
+
+        return ResponseEntity.ok(builder.build());
+    }
+
+    private String validateUsernameFormat(String username) {
+        if (username.isBlank()) {
+            return "Please enter a username.";
+        }
+        if (username.contains("@")) {
+            return "Username cannot be an email address. Pick a short handle instead.";
+        }
+        if (username.length() < 3 || username.length() > 30) {
+            return "Username must be between 3 and 30 characters.";
+        }
+        if (!username.matches("^[a-zA-Z0-9_.-]+$")) {
+            return "Use only letters, numbers, underscores (_), dots (.), or hyphens (-).";
+        }
+        return null;
     }
 
     @GetMapping("/member-exists")

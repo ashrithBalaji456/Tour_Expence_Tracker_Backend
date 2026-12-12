@@ -26,4 +26,7 @@ public class AuthResponse {
     
     @JsonProperty("isCreator")
     private boolean isCreator;
+
+    private boolean needsUsernameSetup;
+    private String suggestedUsername;
 }

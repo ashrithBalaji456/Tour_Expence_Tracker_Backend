@@ -33,4 +33,8 @@ public class User {
 
     @Column(name = "picture")
     private String picture;
+
+    @Column(name = "username_configured")
+    @Builder.Default
+    private Boolean usernameConfigured = true;
 }

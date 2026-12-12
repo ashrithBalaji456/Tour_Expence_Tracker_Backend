@@ -248,6 +248,7 @@ public class UserAnalyticsServiceImpl implements UserAnalyticsService {
 
         return UserAnalyticsDto.builder()
                 .username(currentUsername)
+                .needsUsernameSetup(Boolean.FALSE.equals(user.getUsernameConfigured()))
                 .totalTrips(totalTrips)
                 .activeTrips(activeTrips)
                 .completedTrips(completedTrips)

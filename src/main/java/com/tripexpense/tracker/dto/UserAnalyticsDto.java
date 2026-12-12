@@ -15,6 +15,7 @@ import java.util.Map;
 @AllArgsConstructor
 public class UserAnalyticsDto {
     private String username;
+    private boolean needsUsernameSetup;
     private int totalTrips;
     private int activeTrips;
     private int completedTrips;
